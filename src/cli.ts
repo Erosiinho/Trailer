@@ -1,0 +1,78 @@
+import { mkdir, readFile } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { analyze } from "./analyze.js";
+import { capture, writeJson } from "./capture.js";
+import { Storyboard } from "./storyboard.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+const HELP = `trailer: a vertical promo video from an app folder
+
+Usage: trailer <app-folder> [options]
+
+  --fresh            redo the analysis even if a storyboard exists
+  --url <url>        screenshot an app already running instead of starting its dev server
+  --lang <code>      language of the video's copy (default en)
+  -h, --help
+
+Each app gets a folder in projects/<app>/: storyboard.json (edit it and rerun to change the copy,
+mocks or scenes) and screens/.`;
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    fresh: { type: "boolean", default: false },
+    url: { type: "string" },
+    lang: { type: "string", default: "en" },
+    help: { type: "boolean", short: "h", default: false },
+  },
+});
+
+async function main() {
+  const [target] = positionals;
+  if (values.help || !target) {
+    console.log(HELP);
+    process.exit(target || values.help ? 0 : 1);
+  }
+  const appDir = path.resolve(target);
+  if (!existsSync(appDir) || !statSync(appDir).isDirectory()) throw new Error(`not a folder: ${appDir}`);
+
+  const slug = path.basename(appDir).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const projectDir = path.join(ROOT, "projects", slug);
+  const storyFile = path.join(projectDir, "storyboard.json");
+  const captureFile = path.join(projectDir, "capture.json");
+  await mkdir(projectDir, { recursive: true });
+
+  // 1. Storyboard
+  let story: Storyboard;
+  if (existsSync(storyFile) && !values.fresh) {
+    story = Storyboard.parse(JSON.parse(await readFile(storyFile, "utf8")));
+    console.log(`Storyboard: ${rel(storyFile)} (--fresh to redo it)`);
+  } else {
+    console.log(`Reading ${appDir} with Claude… (a few minutes)`);
+    story = await analyze(appDir, values.lang);
+    await writeJson(storyFile, story);
+    console.log(`Storyboard written: ${rel(storyFile)}`);
+  }
+  console.log(`  ${story.app.name}: ${story.app.tagline}`);
+  story.scenes.forEach((s, i) => console.log(`  ${i + 1}. ${s.headline} (${s.route})`));
+
+  // 2. Screenshots
+  console.log("Capturing screens…");
+  const { capture: shots, issues } = await capture(appDir, story, projectDir, values.url);
+  await writeJson(captureFile, shots);
+  if (issues.length) console.log(issues.map((i) => `  ! ${i}`).join("\n"));
+  console.log(`Screens saved in ${rel(path.join(projectDir, "screens"))}`);
+}
+
+function rel(file: string) {
+  return path.relative(process.cwd(), file);
+}
+
+main().catch((e: Error) => {
+  console.error(`\n${e.message}`);
+  process.exit(1);
+});
