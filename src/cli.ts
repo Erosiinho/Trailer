@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { analyze } from "./analyze.js";
 import { capture, writeJson } from "./capture.js";
-import { Storyboard } from "./storyboard.js";
+import { render } from "./render.js";
+import { Storyboard, type Capture, type TrailerProps } from "./storyboard.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -14,19 +15,23 @@ const HELP = `trailer: a vertical promo video from an app folder
 Usage: trailer <app-folder> [options]
 
   --fresh            redo the analysis even if a storyboard exists
+  --skip-capture     reuse the screenshots already taken
   --url <url>        screenshot an app already running instead of starting its dev server
   --lang <code>      language of the video's copy (default en)
+  --out <file>       output video (default projects/<app>/trailer.mp4)
   -h, --help
 
 Each app gets a folder in projects/<app>/: storyboard.json (edit it and rerun to change the copy,
-mocks or scenes) and screens/.`;
+mocks or scenes), screens/, and the video.`;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     fresh: { type: "boolean", default: false },
+    "skip-capture": { type: "boolean", default: false },
     url: { type: "string" },
     lang: { type: "string", default: "en" },
+    out: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -61,11 +66,26 @@ async function main() {
   story.scenes.forEach((s, i) => console.log(`  ${i + 1}. ${s.headline} (${s.route})`));
 
   // 2. Screenshots
-  console.log("Capturing screens…");
-  const { capture: shots, issues } = await capture(appDir, story, projectDir, values.url);
-  await writeJson(captureFile, shots);
-  if (issues.length) console.log(issues.map((i) => `  ! ${i}`).join("\n"));
-  console.log(`Screens saved in ${rel(path.join(projectDir, "screens"))}`);
+  let shots: Capture;
+  if (values["skip-capture"] && existsSync(captureFile)) {
+    shots = JSON.parse(await readFile(captureFile, "utf8"));
+  } else {
+    console.log("Capturing screens…");
+    const { capture: result, issues } = await capture(appDir, story, projectDir, values.url);
+    shots = result;
+    await writeJson(captureFile, shots);
+    if (issues.length) console.log(issues.map((i) => `  ! ${i}`).join("\n"));
+  }
+
+  // 3. Video
+  const props: TrailerProps = { story, capture: shots!, music: null };
+  const propsFile = path.join(projectDir, "props.json");
+  await writeJson(propsFile, props);
+
+  const output = path.resolve(values.out ?? path.join(projectDir, "trailer.mp4"));
+  console.log("Rendering…");
+  await render(props, projectDir, output);
+  console.log(`Done: ${output}`);
 }
 
 function rel(file: string) {
