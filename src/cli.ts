@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze } from "./analyze.js";
+import { analyze, review } from "./analyze.js";
 import { capture, writeJson } from "./capture.js";
 import { render } from "./render.js";
 import { Storyboard, type Capture, type TrailerProps } from "./storyboard.js";
@@ -16,6 +16,7 @@ Usage: trailer <app-folder> [options]
 
   --fresh            redo the analysis even if a storyboard exists
   --skip-capture     reuse the screenshots already taken
+  --reviews <n>      rounds of visual review by Claude after capture (default 1, 0 to skip)
   --url <url>        screenshot an app already running instead of starting its dev server
   --lang <code>      language of the video's copy (default en)
   --out <file>       output video (default projects/<app>/trailer.mp4)
@@ -29,6 +30,7 @@ const { values, positionals } = parseArgs({
   options: {
     fresh: { type: "boolean", default: false },
     "skip-capture": { type: "boolean", default: false },
+    reviews: { type: "string", default: "1" },
     url: { type: "string" },
     lang: { type: "string", default: "en" },
     out: { type: "string" },
@@ -47,6 +49,7 @@ async function main() {
 
   const slug = path.basename(appDir).toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const projectDir = path.join(ROOT, "projects", slug);
+  const screensDir = path.join(projectDir, "screens");
   const storyFile = path.join(projectDir, "storyboard.json");
   const captureFile = path.join(projectDir, "capture.json");
   await mkdir(projectDir, { recursive: true });
@@ -65,16 +68,31 @@ async function main() {
   console.log(`  ${story.app.name}: ${story.app.tagline}`);
   story.scenes.forEach((s, i) => console.log(`  ${i + 1}. ${s.headline} (${s.route})`));
 
-  // 2. Screenshots
+  // 2. Screenshots, then Claude checks them and fixes the storyboard if needed.
   let shots: Capture;
   if (values["skip-capture"] && existsSync(captureFile)) {
     shots = JSON.parse(await readFile(captureFile, "utf8"));
   } else {
-    console.log("Capturing screens…");
-    const { capture: result, issues } = await capture(appDir, story, projectDir, values.url);
-    shots = result;
-    await writeJson(captureFile, shots);
-    if (issues.length) console.log(issues.map((i) => `  ! ${i}`).join("\n"));
+    let rounds = Number(values.reviews);
+    for (;;) {
+      console.log("Capturing screens…");
+      const { capture: result, issues } = await capture(appDir, story, projectDir, values.url);
+      shots = result;
+      await writeJson(captureFile, shots);
+      if (issues.length) console.log(issues.map((i) => `  ! ${i}`).join("\n"));
+      if (rounds-- <= 0) break;
+
+      console.log("Claude is reviewing the screenshots…");
+      const report = issues.length ? issues.map((i) => `- ${i}`).join("\n") : "No technical issue detected.";
+      const fixed = await review(appDir, story, report, screensDir);
+      if (JSON.stringify(fixed) === JSON.stringify(story)) {
+        console.log("  Screens approved.");
+        break;
+      }
+      story = fixed;
+      await writeJson(storyFile, story);
+      console.log("  Storyboard corrected, capturing again.");
+    }
   }
 
   // 3. Video

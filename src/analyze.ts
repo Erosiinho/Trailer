@@ -59,3 +59,28 @@ Use selectors that exist in the source (text=…, CSS classes, aria labels). Avo
 
   return agent({ schema: Storyboard, system: SYSTEM, prompt, cwd: appDir });
 }
+
+/**
+ * Second look: Claude sees the screenshots and the capture report (unmocked calls, page errors,
+ * failed actions) and returns a corrected storyboard.
+ */
+export function review(appDir: string, story: Storyboard, report: string, screensDir: string) {
+  const prompt = `You drafted this storyboard for the promo video of the app in the current folder:
+
+\`\`\`json
+${JSON.stringify(story, null, 2)}
+\`\`\`
+
+The screenshots were taken. Capture report:
+
+${report}
+
+Look at each screenshot in ${screensDir} (<scene id>.png is the full page, <scene id>.overlay.png the fixed bars) with the Read tool, and check them against the source:
+- error messages, empty states, spinners or "loading" text mean a mock is missing or has the wrong shape;
+- a scene that does not show what its headline promises needs another route, other actions or another focus;
+- broken layout, missing data, placeholder text.
+
+Return the full corrected storyboard. Keep what works; change only what is needed.`;
+
+  return agent({ schema: Storyboard, system: SYSTEM, prompt, cwd: appDir, addDirs: [screensDir] });
+}
