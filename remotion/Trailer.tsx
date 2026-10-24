@@ -12,8 +12,8 @@ import {
   useVideoConfig,
 } from "remotion";
 import { TransitionSeries, linearTiming } from "@remotion/transitions";
-import { fade } from "@remotion/transitions/fade";
 import type { TrailerProps } from "../src/storyboard";
+import { fadeThrough } from "./fadeThrough";
 import { Phone } from "./Phone";
 import { FADE, FEATURE, sceneFrames } from "./timing";
 
@@ -59,7 +59,7 @@ export function Trailer(props: TrailerProps) {
       <TransitionSeries>
         {scenes.map((scene, i) => [
           i > 0 && (
-            <TransitionSeries.Transition key={`t${i}`} presentation={fade()} timing={linearTiming({ durationInFrames: FADE })} />
+            <TransitionSeries.Transition key={`t${i}`} presentation={fadeThrough()} timing={linearTiming({ durationInFrames: FADE })} />
           ),
           <TransitionSeries.Sequence key={`s${i}`} durationInFrames={durations[i]!}>
             {scene}
