@@ -1,4 +1,5 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +20,9 @@ Usage: trailer <app-folder> [options]
   --reviews <n>      rounds of visual review by Claude after capture (default 1, 0 to skip)
   --url <url>        screenshot an app already running instead of starting its dev server
   --lang <code>      language of the video's copy (default en)
+  --music <file>     soundtrack (mp3, wav, m4a), faded in and out
   --out <file>       output video (default projects/<app>/trailer.mp4)
+  --studio           open Remotion Studio on the project instead of rendering
   -h, --help
 
 Each app gets a folder in projects/<app>/: storyboard.json (edit it and rerun to change the copy,
@@ -33,7 +36,9 @@ const { values, positionals } = parseArgs({
     reviews: { type: "string", default: "1" },
     url: { type: "string" },
     lang: { type: "string", default: "en" },
+    music: { type: "string" },
     out: { type: "string" },
+    studio: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -96,9 +101,24 @@ async function main() {
   }
 
   // 3. Video
-  const props: TrailerProps = { story, capture: shots!, music: null };
+  let music: string | null = null;
+  if (values.music) {
+    music = `music${path.extname(values.music)}`;
+    await copyFile(path.resolve(values.music), path.join(projectDir, music));
+  }
+  const props: TrailerProps = { story, capture: shots!, music };
   const propsFile = path.join(projectDir, "props.json");
   await writeJson(propsFile, props);
+
+  if (values.studio) {
+    const studio = spawn(
+      path.join(ROOT, "node_modules/.bin/remotion"),
+      ["studio", "remotion/index.ts", "--public-dir", projectDir, "--props", propsFile],
+      { cwd: ROOT, stdio: "inherit" },
+    );
+    await new Promise((r) => studio.on("close", r));
+    return;
+  }
 
   const output = path.resolve(values.out ?? path.join(projectDir, "trailer.mp4"));
   console.log("Rendering…");

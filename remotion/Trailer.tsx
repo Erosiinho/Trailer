@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   AbsoluteFill,
+  Audio,
   Easing,
   Img,
   continueRender,
@@ -15,12 +16,12 @@ import { TransitionSeries, linearTiming } from "@remotion/transitions";
 import type { TrailerProps } from "../src/storyboard";
 import { fadeThrough } from "./fadeThrough";
 import { Phone } from "./Phone";
-import { FADE, FEATURE, sceneFrames } from "./timing";
+import { FADE, FEATURE, sceneFrames, totalFrames } from "./timing";
 
 type Theme = TrailerProps["story"]["theme"];
 
 export function Trailer(props: TrailerProps) {
-  const { story, capture } = props;
+  const { story, capture, music } = props;
   const { theme } = story;
   useFont(theme.font);
 
@@ -49,6 +50,7 @@ export function Trailer(props: TrailerProps) {
     <Outro key="outro" name={story.app.name} line={story.outro.line} url={story.outro.url} icon={capture.icon} theme={theme} />,
   ];
 
+  const total = totalFrames(props);
   return (
     <AbsoluteFill style={{ background: theme.background, color: theme.text, fontFamily: `"${theme.font}", Inter, system-ui, sans-serif` }}>
       <AbsoluteFill
@@ -66,6 +68,12 @@ export function Trailer(props: TrailerProps) {
           </TransitionSeries.Sequence>,
         ])}
       </TransitionSeries>
+      {music && (
+        <Audio
+          src={staticFile(music)}
+          volume={(f) => interpolate(f, [0, 20, total - 45, total], [0, 0.8, 0.8, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}
+        />
+      )}
     </AbsoluteFill>
   );
 }
