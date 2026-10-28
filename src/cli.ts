@@ -43,7 +43,17 @@ const { values, positionals } = parseArgs({
   },
 });
 
+/** Libraries unpacked by scripts/browser-libs.sh, for machines where Chromium's are missing. */
+function useBundledBrowserLibs() {
+  const libs = path.join(ROOT, ".browser-libs");
+  if (!existsSync(libs)) return;
+  const dir = path.join(libs, "root/usr/lib/x86_64-linux-gnu");
+  process.env.LD_LIBRARY_PATH = [dir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+  process.env.FONTCONFIG_FILE ??= path.join(libs, "fonts.conf");
+}
+
 async function main() {
+  useBundledBrowserLibs();
   const [target] = positionals;
   if (values.help || !target) {
     console.log(HELP);
